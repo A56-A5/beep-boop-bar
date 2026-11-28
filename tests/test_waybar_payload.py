@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_ROOT / "src"
+sys.path.insert(0, str(SRC_DIR))
+
+from opencode_monitor import ApiEventWatcher, OpenCodeMonitor, ServerConfig  # noqa: E402
+from render import render_svg  # noqa: E402
+from state_manager import GREEN, HIDDEN, RED, YELLOW, IndicatorState, StateManager  # noqa: E402
+
+
+class WaybarPayloadTests(unittest.TestCase):
+    def test_indicator_payload_never_uses_empty_text(self) -> None:
+        from state_manager import YELLOW  # noqa: PLC0415
+
+        for state in (GREEN, YELLOW, RED):
+            payload = state.payload()
+            self.assertTrue(payload["text"].strip(), f"empty text for {state.color}")
+
+    def test_waybar_module_default_output_has_visible_placeholder(self) -> None:
+        with tempfile.TemporaryDirectory() as home_dir:
+            env = {**os.environ, "HOME": home_dir}
+            result = subprocess.run(
+                ["python3", str(SRC_DIR / "waybar_module.py")],
+                capture_output=True,
+                text=True,
+                check=True,
+                env=env,
+            )
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["text"].strip())
+        self.assertEqual(payload["class"], "hidden")
+
+    def test_waybar_module_repairs_legacy_empty_text_state(self) -> None:
+        with tempfile.TemporaryDirectory() as home_dir:
+            state_dir = Path(home_dir) / ".local/state/pixel-traffic-light"
+            state_dir.mkdir(parents=True)
+            (state_dir / "state.json").write_text(
+                json.dumps({"text": "", "alt": "working", "class": "red", "tooltip": "OpenCode is working"}),
+                encoding="utf-8",
+            )
+            env = {**os.environ, "HOME": home_dir}
+            result = subprocess.run(
+                ["python3", str(SRC_DIR / "waybar_module.py")],
+                capture_output=True,
+                text=True,
+                check=True,
+                env=env,
+            )
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["text"].strip())
+        self.assertEqual(payload["class"], "red")
+
+
+class SegmentStateTests(unittest.TestCase):
+    def test_single_color_uses_full_pixel_circle(self) -> None:
+        svg = render_svg(("green",))
+        self.assertIn("#4ed944", svg)
+        self.assertIn("<rect", svg)
+        self.assertNotIn("<path", svg)
+
+    def test_multiple_colors_render_one_wedge_each(self) -> None:
+        svg = render_svg(("red", "green"))
+        self.assertEqual(svg.count("<path"), 2)
+        self.assertIn("#e14b4b", svg)
+        self.assertIn("#4ed944", svg)
+
+    def test_state_keeps_all_segment_colors(self) -> None:
+        state = IndicatorState.from_colors(("red", "green"))
+        self.assertEqual(state.colors, ("red", "green"))
+        self.assertEqual(state.color, "red")
+        self.assertIn("2 OpenCode instances", state.tooltip)
+
+    def test_empty_state_is_hidden(self) -> None:
+        self.assertIs(IndicatorState.from_colors(()), HIDDEN)
+
+
+class PermissionEventTests(unittest.TestCase):
+    def test_asked_and_replied_events_track_pending_sessions(self) -> None:
+        watcher = ApiEventWatcher(ServerConfig("127.0.0.1", 4096), -1)
+        asked = b'data: {"payload": {"id": "evt1", "type": "permission.asked", "properties": {"id": "per_1", "sessionID": "ses_1"}}}'
+        replied = b'data: {"payload": {"id": "evt2", "type": "permission.replied", "properties": {"requestID": "per_1", "sessionID": "ses_1"}}}'
+        watcher._track(asked)
+        self.assertEqual(watcher.pending_sessions(), {"ses_1"})
+        watcher._track(replied)
+        self.assertEqual(watcher.pending_sessions(), set())
+
+    def test_v2_permission_events_are_tracked(self) -> None:
+        watcher = ApiEventWatcher(ServerConfig("127.0.0.1", 4096), -1)
+        asked = b'data: {"payload": {"id": "evt1", "type": "permission.v2.asked", "properties": {"id": "per_2", "sessionID": "ses_2"}}}'
+        replied = b'data: {"payload": {"id": "evt2", "type": "permission.v2.replied", "properties": {"requestID": "per_2", "sessionID": "ses_2"}}}'
+        watcher._track(asked)
+        self.assertEqual(watcher.pending_sessions(), {"ses_2"})
+        watcher._track(replied)
+        self.assertEqual(watcher.pending_sessions(), set())
+
+    def test_reply_keeps_other_pending_permission_in_session(self) -> None:
+        watcher = ApiEventWatcher(ServerConfig("127.0.0.1", 4096), -1)
+        first = b'data: {"payload": {"type": "permission.asked", "properties": {"id": "per_1", "sessionID": "ses_1"}}}'
+        second = b'data: {"payload": {"type": "permission.asked", "properties": {"id": "per_2", "sessionID": "ses_1"}}}'
+        replied = b'data: {"payload": {"type": "permission.replied", "properties": {"requestID": "per_1", "sessionID": "ses_1"}}}'
+        for line in (first, second, replied):
+            watcher._track(line)
+        self.assertEqual(watcher.pending_sessions(), {"ses_1"})
+
+
+class FakeMonitor(OpenCodeMonitor):
+    def __init__(self, db_path: Path, live_pids: list[int], cwds: dict[int, str] | None = None) -> None:
+        self._test_live_pids = live_pids
+        self._test_cwds = cwds or {}
+        manager = StateManager(db_path.parent / "state.json")
+        super().__init__(manager)
+        self.db_path = db_path
+        self.db_dir = db_path.parent
+
+    def _server_status(self):
+        return None
+
+    def _proc_cwd(self, pid: int) -> str | None:
+        return self._test_cwds.get(pid)
+
+    def _live_opencode_pids(self) -> list[int]:
+        return list(self._test_live_pids)
+
+
+class MonitorFallbackTests(unittest.TestCase):
+    def create_db(self, db_path: Path) -> None:
+        connection = sqlite3.connect(db_path)
+        connection.executescript(
+            """
+            create table session (
+              id text primary key,
+              directory text,
+              parent_id text,
+              time_archived integer,
+              time_updated integer not null
+            );
+            create table message (
+              id text primary key,
+              session_id text not null,
+              time_created integer not null,
+              time_updated integer not null,
+              data text not null
+            );
+            create table part (
+              id text primary key,
+              message_id text not null,
+              session_id text not null,
+              time_created integer not null,
+              time_updated integer not null,
+              data text not null
+            );
+            """
+        )
+        connection.commit()
+        connection.close()
+
+    def test_stale_old_running_session_does_not_force_red(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.executemany(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                [("old-session", temp_dir, 100), ("current-session", temp_dir, 200)],
+            )
+            connection.execute(
+                "insert into message (id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?)",
+                (
+                    "msg-current",
+                    "current-session",
+                    200,
+                    200,
+                    json.dumps({"role": "assistant", "time": {"created": 200, "completed": 201}}),
+                ),
+            )
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-old",
+                    "msg-old",
+                    "old-session",
+                    100,
+                    100,
+                    json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot(), GREEN)
+
+    def test_latest_live_session_running_tool_is_red(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                ("current-session", temp_dir, 200),
+            )
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-current",
+                    "msg-current",
+                    "current-session",
+                    200,
+                    200,
+                    json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot(), RED)
+
+    def test_pending_permission_wins_over_running_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                ("current-session", temp_dir, 200),
+            )
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-current",
+                    "msg-current",
+                    "current-session",
+                    200,
+                    200,
+                    json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            monitor = FakeMonitor(db_path, [111])
+            monitor._server_status = lambda: {"current-session": "yellow"}
+            self.assertEqual(monitor.snapshot(), YELLOW)
+
+    def test_permission_ask_in_log_marks_session_yellow(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                ("ses_aaa", temp_dir, 200),
+            )
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-current",
+                    "msg-current",
+                    "ses_aaa",
+                    200,
+                    200,
+                    json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            log_path = Path(temp_dir) / "opencode.log"
+            log_path.write_text(
+                "timestamp=t run=abc123 message=loop session.id=ses_aaa step=4\n"
+                'timestamp=t run=abc123 message=asking id=per_1 permission=external_directory patterns="[\\"/tmp/*\\"]"\n',
+                encoding="utf-8",
+            )
+
+            monitor = FakeMonitor(db_path, [111])
+            monitor.log_path = log_path
+            monitor._log_inode = None
+            self.assertEqual(monitor.snapshot(), YELLOW)
+
+            # Parallel tools keep logging while the dialog is open — must stay yellow.
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write("timestamp=t run=abc123 message=loop session.id=ses_aaa step=5\n")
+                handle.write(
+                    'timestamp=t run=abc123 message=evaluated permission=bash pattern="ls /home/alvi" '
+                    "action.permission=* action.action=allow action.pattern=*\n"
+                )
+            self.assertEqual(monitor.snapshot(), YELLOW)
+
+            # Explicit reply resolves the ask → falls back to DB (running tool = red).
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write('timestamp=t run=abc123 message=replied requestID=per_1 reply="once"\n')
+            self.assertEqual(monitor.snapshot(), RED)
+
+    def test_matching_evaluated_pattern_resolves_permission_ask(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                ("ses_aaa", temp_dir, 200),
+            )
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-current",
+                    "msg-current",
+                    "ses_aaa",
+                    200,
+                    200,
+                    json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            log_path = Path(temp_dir) / "opencode.log"
+            log_path.write_text(
+                "timestamp=t run=abc123 message=loop session.id=ses_aaa step=4\n"
+                'timestamp=t run=abc123 message=asking id=per_1 permission=external_directory patterns="[\\"/etc/*\\"]"\n',
+                encoding="utf-8",
+            )
+
+            monitor = FakeMonitor(db_path, [111])
+            monitor.log_path = log_path
+            monitor._log_inode = None
+            self.assertEqual(monitor.snapshot(), YELLOW)
+
+            # Tool proceeds after allow: evaluated pattern hits the asked path glob.
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write(
+                    'timestamp=t run=abc123 message=evaluated permission=bash pattern="cat /etc/os-release" '
+                    "action.permission=* action.action=allow action.pattern=*\n"
+                )
+            self.assertEqual(monitor.snapshot(), RED)
+
+    def test_stale_permission_ask_is_dropped_when_session_idle(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                ("ses_idle", temp_dir, 200),
+            )
+            connection.execute(
+                "insert into message (id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?)",
+                (
+                    "msg-done",
+                    "ses_idle",
+                    200,
+                    200,
+                    json.dumps({"role": "assistant", "time": {"created": 200, "completed": 201}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            log_path = Path(temp_dir) / "opencode.log"
+            log_path.write_text(
+                "timestamp=t run=abc123 message=loop session.id=ses_idle step=4\n"
+                'timestamp=t run=abc123 message=asking id=per_stale permission=bash patterns="[\\"git status\\"]"\n',
+                encoding="utf-8",
+            )
+
+            monitor = FakeMonitor(db_path, [111])
+            monitor.log_path = log_path
+            monitor._log_inode = None
+            # Session has no active tool and assistant message is completed —
+            # a reject leaves no matching evaluated line, so drop the ask.
+            self.assertEqual(monitor.snapshot(), GREEN)
+            self.assertNotIn("per_stale", monitor._pending_perms)
+
+    def test_subagent_question_marks_parent_yellow(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.executemany(
+                "insert into session (id, directory, parent_id, time_updated) values (?, ?, ?, ?)",
+                [
+                    ("parent-session", temp_dir, None, 200),
+                    ("child-session", temp_dir, "parent-session", 201),
+                ],
+            )
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-question",
+                    "msg-question",
+                    "child-session",
+                    201,
+                    201,
+                    json.dumps({"type": "tool", "tool": "question", "state": {"status": "pending"}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot(), YELLOW)
+
+    def test_two_instances_split_into_two_colors(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.executemany(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                [("busy-session", temp_dir, 200), ("idle-session", temp_dir, 100)],
+            )
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-busy",
+                    "msg-busy",
+                    "busy-session",
+                    200,
+                    200,
+                    json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            monitor = FakeMonitor(db_path, [111, 222])
+            state = monitor.snapshot()
+            self.assertEqual(state.colors, ("red", "green"))
+
+    def test_fresh_unmatched_dir_session_beats_stale_cwd_session(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            now = int(time.time() * 1000)
+            connection = sqlite3.connect(db_path)
+            connection.executemany(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                [
+                    ("fresh-cwd", "/home/alvi", now - 1_000),
+                    ("fresh-other", "/other", now - 2_000),
+                    ("stale-cwd", "/home/alvi", now - 86_400_000),
+                ],
+            )
+            connection.executemany(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                [
+                    ("part-1", "msg-1", "fresh-cwd", now - 1_000, now - 1_000, json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}})),
+                    ("part-2", "msg-2", "fresh-other", now - 2_000, now - 2_000, json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}})),
+                ],
+            )
+            connection.commit()
+            connection.close()
+
+            monitor = FakeMonitor(
+                db_path,
+                [111, 222],
+                {111: "/home/alvi", 222: "/home/alvi"},
+            )
+            state = monitor.snapshot()
+            self.assertEqual(state.colors, ("red", "red"))
+
+    def test_no_live_opencode_process_hides_indicator(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            monitor = FakeMonitor(db_path, [])
+            self.assertEqual(monitor.snapshot(), HIDDEN)
+
+
+if __name__ == "__main__":
+    unittest.main()

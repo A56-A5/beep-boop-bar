@@ -1,0 +1,29 @@
+/* pixel-traffic-light:start */
+/* pixel-traffic-light:rev:0 */
+/* install.sh writes this block into ~/.config/waybar/style.css, expanding
+   @HOME@ to your real home directory. Paste manually only if you replace
+   @HOME@ yourself. The SVG at this path is rewritten live by the monitor:
+   one full circle for one instance, one wedge per instance for several. */
+#custom-opencode-status {
+  min-width: 14px;
+  min-height: 14px;
+  margin: 0 3px 0 7.5px;
+  padding: 0;
+  color: transparent;
+  background-color: transparent;
+  background-image: url("file://@HOME@/.local/state/pixel-traffic-light/indicator.svg");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+}
+
+#custom-opencode-status.hidden {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 0;
+  opacity: 0;
+  background-image: none;
+}
+/* pixel-traffic-light:end */

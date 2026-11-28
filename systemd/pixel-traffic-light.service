@@ -1,0 +1,13 @@
+[Unit]
+Description=Pixel Traffic Light OpenCode monitor
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env python3 %h/.local/share/pixel-traffic-light/src/main.py
+Restart=always
+RestartSec=1
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

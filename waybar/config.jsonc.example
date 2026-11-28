@@ -1,0 +1,14 @@
+{
+  "modules-center": ["clock", "custom/voxtype", "custom/opencode-status"],
+
+  // pixel-traffic-light:start
+  "custom/opencode-status": {
+    "exec": "~/.local/share/pixel-traffic-light/src/waybar_module.py",
+    "return-type": "json",
+    "format": "{}",
+    "tooltip": true,
+    "signal": 11,
+    "on-click": "~/.local/share/pixel-traffic-light/src/focus_opencode.py"
+  },
+  // pixel-traffic-light:end
+}
