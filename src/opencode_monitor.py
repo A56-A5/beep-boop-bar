@@ -31,6 +31,7 @@ DB_EVENTS = IN_CLOSE_WRITE | IN_CREATE | IN_DELETE | IN_MOVED_TO | IN_ATTRIB | I
 PROCESS_DISCOVERY_INTERVAL = 2.0
 REFRESH_MIN_INTERVAL = 1.0
 QUESTION_CACHE_TTL = 3.0
+DONE_WINDOW_MS = 5 * 60 * 1000
 SESSION_FRESH_WINDOW_MS = 15 * 60 * 1000
 LOG_TAIL_BYTES = 1_048_576
 RUN_PATTERN = re.compile(r"\brun=([0-9A-Za-z]+)")
@@ -423,28 +424,34 @@ class OpenCodeMonitor:
             ):
                 return "red"
 
-            if self._query_exists(
-                connection,
+            latest = connection.execute(
                 """
-                select 1
+                select json_extract(data, '$.time.completed'),
+                       json_extract(data, '$.error') is not null
                 from message
                 where session_id = ?
                   and json_extract(data, '$.role') = 'assistant'
-                  and json_extract(data, '$.time.completed') is null
-                  and json_extract(data, '$.time.created') = (
-                    select max(json_extract(newer.data, '$.time.created'))
-                    from message as newer
-                    where newer.session_id = message.session_id
-                      and json_extract(newer.data, '$.role') = 'assistant'
-                  )
+                order by json_extract(data, '$.time.created') desc
                 limit 1
                 """,
                 parameters,
-            ):
-                return "red"
+            ).fetchone()
         except sqlite3.Error:
             return "green"
 
+        if latest is None:
+            return "green"
+        completed, has_error = latest
+        if completed is None:
+            return "red"
+        if has_error:
+            return "error"
+        try:
+            completed_ms = int(completed)
+        except (TypeError, ValueError):
+            return "green"
+        if int(time.time() * 1000) - completed_ms < DONE_WINDOW_MS:
+            return "done"
         return "green"
 
     @staticmethod
@@ -647,6 +654,10 @@ class OpenCodeMonitor:
                     ):
                         colors.append("yellow")
                     elif db_color in ("red", "yellow"):
+                        colors.append(db_color)
+                    elif server_color in ("red", "yellow"):
+                        colors.append(server_color)
+                    elif db_color in ("error", "done"):
                         colors.append(db_color)
                     elif server_color is not None:
                         colors.append(server_color)

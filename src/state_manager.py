@@ -15,17 +15,27 @@ WAYBAR_SIGNAL = 11
 WAYBAR_PLACEHOLDER = "■"
 
 SINGLE_TOOLTIPS = {
-    "green": "Ready for a new prompt",
+    "green": "Idle — ready for a new prompt",
     "yellow": "Waiting for your input",
     "red": "OpenCode is working",
+    "done": "Done — finished working",
+    "error": "OpenCode hit an error",
 }
 SINGLE_ALT = {
-    "green": "ready",
+    "green": "idle",
     "yellow": "waiting",
     "red": "working",
+    "done": "done",
+    "error": "error",
 }
-STATE_LABELS = (("red", "working"), ("yellow", "waiting"), ("green", "ready"))
-PRIORITY = {"yellow": 3, "red": 2, "green": 1}
+STATE_LABELS = (
+    ("red", "working"),
+    ("yellow", "waiting"),
+    ("green", "idle"),
+    ("done", "done"),
+    ("error", "error"),
+)
+PRIORITY = {"error": 5, "yellow": 4, "red": 3, "done": 2, "green": 1}
 
 
 @dataclass(frozen=True)

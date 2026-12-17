@@ -76,6 +76,8 @@ class SegmentStateTests(unittest.TestCase):
         self.assertEqual(resolve_agent_state(("red", "yellow")), "waiting")
         self.assertEqual(resolve_agent_state(("idle", "red", "error")), "error")
         self.assertEqual(resolve_agent_state(("done", "idle")), "done")
+        self.assertEqual(resolve_agent_state(("error", "yellow")), "error")
+        self.assertEqual(resolve_agent_state(("done",)), "done")
 
     def test_state_keeps_all_segment_colors(self) -> None:
         state = IndicatorState.from_colors(("red", "green"))
@@ -537,6 +539,87 @@ class MonitorFallbackTests(unittest.TestCase):
             )
             state = monitor.snapshot()
             self.assertEqual(state.colors, ("red", "red"))
+
+    def _seed_assistant(self, temp_dir: str, *, completed: int | None, error: bool = False) -> Path:
+        db_path = Path(temp_dir) / "opencode.db"
+        self.create_db(db_path)
+        connection = sqlite3.connect(db_path)
+        connection.execute(
+            "insert into session (id, directory, time_updated) values (?, ?, ?)",
+            ("ses_mode", temp_dir, completed or 200),
+        )
+        data = {"role": "assistant", "time": {"created": completed or 200}}
+        if completed is not None:
+            data["time"]["completed"] = completed
+        if error:
+            data["error"] = {"name": "APIError", "data": {"message": "quota limit"}}
+        connection.execute(
+            "insert into message (id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?)",
+            ("msg-mode", "ses_mode", completed or 200, completed or 200, json.dumps(data)),
+        )
+        connection.commit()
+        connection.close()
+        return db_path
+
+    def test_recently_completed_assistant_is_done(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            now_ms = int(time.time() * 1000)
+            db_path = self._seed_assistant(temp_dir, completed=now_ms - 60_000)
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot().colors, ("done",))
+
+    def test_done_transitions_to_idle_after_five_minutes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            now_ms = int(time.time() * 1000)
+            db_path = self._seed_assistant(temp_dir, completed=now_ms - 6 * 60_000)
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot(), GREEN)
+
+    def test_first_open_with_no_assistant_reply_is_idle(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                ("ses_idle", temp_dir, int(time.time() * 1000)),
+            )
+            connection.execute(
+                "insert into message (id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?)",
+                ("msg-user", "ses_idle", 200, 200, json.dumps({"role": "user", "time": {"created": 200}})),
+            )
+            connection.commit()
+            connection.close()
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot(), GREEN)
+
+    def test_assistant_error_shows_error_state(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            now_ms = int(time.time() * 1000)
+            db_path = self._seed_assistant(temp_dir, completed=now_ms - 10_000, error=True)
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot().colors, ("error",))
+
+    def test_running_tool_overrides_done_state(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            now_ms = int(time.time() * 1000)
+            db_path = self._seed_assistant(temp_dir, completed=now_ms - 10_000)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-run",
+                    "msg-mode",
+                    "ses_mode",
+                    now_ms,
+                    now_ms,
+                    json.dumps({"type": "tool", "tool": "bash", "state": {"status": "running"}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot().colors, ("red",))
 
     def test_no_live_opencode_process_hides_indicator(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
