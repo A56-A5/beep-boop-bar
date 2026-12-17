@@ -78,6 +78,8 @@ class SegmentStateTests(unittest.TestCase):
         self.assertEqual(resolve_agent_state(("done", "idle")), "done")
         self.assertEqual(resolve_agent_state(("error", "yellow")), "error")
         self.assertEqual(resolve_agent_state(("done",)), "done")
+        self.assertEqual(resolve_agent_state(("red",), {"red": "thinking"}), "thinking")
+        self.assertEqual(resolve_agent_state(("done", "coffee")), "coffee")
 
     def test_state_keeps_all_segment_colors(self) -> None:
         state = IndicatorState.from_colors(("red", "green"))
@@ -92,12 +94,19 @@ class SegmentStateTests(unittest.TestCase):
     def test_icon_frames_exist_for_every_state(self) -> None:
         frames_dir = PROJECT_ROOT / "assets" / "agent" / "frames"
         animated_dir = PROJECT_ROOT / "assets" / "agent" / "animated"
-        for state in ("working", "idle", "waiting", "done", "error"):
+        states = (
+            "working", "idle", "waiting", "done", "error",
+            "thinking", "reading", "writing", "using-tool", "running-commands",
+            "testing", "walking", "greeting", "coffee", "dance", "buffering",
+            "deploy", "sleeping",
+        )
+        for state in states:
             self.assertTrue((animated_dir / f"{state}.svg").is_file())
             for frame in range(4):
                 path = frames_dir / f"{state}-{frame}.svg"
                 self.assertTrue(path.is_file(), f"missing frames/{state}-{frame}.svg")
                 self.assertIn('shape-rendering="crispEdges"', path.read_text(encoding="utf-8"))
+        self.assertEqual(len(list(frames_dir.glob("*-0.svg"))), len(states))
 
 
 class ModeConfigTests(unittest.TestCase):
@@ -118,6 +127,10 @@ class ModeConfigTests(unittest.TestCase):
                 )
                 self.assertEqual(config.traffic_light.enabled, traffic)
                 self.assertEqual(config.agent.enabled, agent)
+
+    def test_config_reads_state_map(self) -> None:
+        config = parse_config({"agent": {"state_map": {"red": "writing", "green": "sleeping"}}})
+        self.assertEqual(config.agent.state_map, {"red": "writing", "green": "sleeping"})
 
     def test_config_clamps_agent_values(self) -> None:
         config = parse_config({"agent": {"size": 30, "frame_ms": 50}})

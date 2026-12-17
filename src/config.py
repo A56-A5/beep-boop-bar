@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -20,6 +20,7 @@ DEFAULT_CONFIG = {
         "size": 32,
         "frame_ms": 400,
         "follow": "main",
+        "state_map": {},
     },
 }
 AGENT_SIZES = (16, 32, 48, 64)
@@ -39,6 +40,7 @@ class AgentConfig:
     size: int = 32
     frame_ms: int = 400
     follow: str = "main"
+    state_map: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -96,12 +98,19 @@ def parse_config(raw: dict) -> BarConfig:
     if size not in AGENT_SIZES:
         size = min(AGENT_SIZES, key=lambda candidate: abs(candidate - size))
     frame_ms = max(100, min(2000, _as_int(agent_raw["frame_ms"], 400)))
+    raw_map = agent_raw.get("state_map")
+    state_map = {
+        str(key): str(value)
+        for key, value in raw_map.items()
+        if isinstance(raw_map, dict) and key and value
+    }
     agent = AgentConfig(
         enabled=_as_bool(agent_raw["enabled"], False),
         icon_dir=str(agent_raw["icon_dir"]),
         size=size,
         frame_ms=frame_ms,
         follow=str(agent_raw["follow"] or "main"),
+        state_map=state_map,
     )
     return BarConfig(traffic_light=traffic, agent=agent)
 

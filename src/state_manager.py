@@ -103,6 +103,7 @@ class StateManager:
             frame_ms=config.agent.frame_ms,
             size=config.agent.size,
             icon_dir=config.agent.icon_dir,
+            state_map=config.agent.state_map,
         )
         self._current: IndicatorState | None = None
 

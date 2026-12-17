@@ -25,7 +25,7 @@ BarWidget {
     try {
       var data = JSON.parse(String(raw || "{}"))
       var klass = String(data.class || "hidden")
-      root.statusClass = /^[a-z]+-[0-3]$/.test(klass) ? klass : "hidden"
+      root.statusClass = /^[a-z][a-z-]*-[0-3]$/.test(klass) ? klass : "hidden"
       root.statusTooltip = String(data.tooltip || "OpenCode").replace(/[<>&]/g, "")
     } catch (e) {
       // Partial read while the service rewrites the file: keep last good state.
