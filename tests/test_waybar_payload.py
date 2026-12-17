@@ -17,6 +17,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = PROJECT_ROOT / "src"
 sys.path.insert(0, str(SRC_DIR))
 
+from agent_icon import resolve_agent_state  # noqa: E402
+from config import AgentConfig, BarConfig, TrafficLightConfig, parse_config  # noqa: E402
 from opencode_monitor import ApiEventWatcher, OpenCodeMonitor, ServerConfig  # noqa: E402
 from state_manager import GREEN, HIDDEN, RED, YELLOW, IndicatorState, StateManager  # noqa: E402
 
@@ -61,27 +63,24 @@ class WaybarPayloadTests(unittest.TestCase):
             )
         payload = json.loads(result.stdout)
         self.assertTrue(payload["text"].strip())
-        self.assertEqual(payload["class"], "working-0")
+        self.assertEqual(payload["class"], "red")
 
 
 class SegmentStateTests(unittest.TestCase):
-    def test_single_color_maps_to_icon_state(self) -> None:
-        self.assertEqual(GREEN.icon_state, "idle")
-        self.assertEqual(YELLOW.icon_state, "waiting")
-        self.assertEqual(RED.icon_state, "working")
+    def test_single_color_maps_to_agent_state(self) -> None:
+        self.assertEqual(resolve_agent_state(("green",)), "idle")
+        self.assertEqual(resolve_agent_state(("yellow",)), "waiting")
+        self.assertEqual(resolve_agent_state(("red",)), "working")
 
-    def test_payload_cycles_frames(self) -> None:
-        classes = {RED.payload(frame)["class"] for frame in range(4)}
-        self.assertEqual(
-            classes,
-            {"working-0", "working-1", "working-2", "working-3"},
-        )
+    def test_agent_state_priority(self) -> None:
+        self.assertEqual(resolve_agent_state(("red", "yellow")), "waiting")
+        self.assertEqual(resolve_agent_state(("idle", "red", "error")), "error")
+        self.assertEqual(resolve_agent_state(("done", "idle")), "done")
 
     def test_state_keeps_all_segment_colors(self) -> None:
         state = IndicatorState.from_colors(("red", "green"))
         self.assertEqual(state.colors, ("red", "green"))
         self.assertEqual(state.color, "red")
-        self.assertEqual(state.icon_state, "working")
         self.assertIn("2 OpenCode instances", state.tooltip)
 
     def test_empty_state_is_hidden(self) -> None:
@@ -97,6 +96,60 @@ class SegmentStateTests(unittest.TestCase):
                         (icon_dir / size / f"{state}-{frame}.png").is_file(),
                         f"missing {size}/{state}-{frame}.png",
                     )
+
+
+class ModeConfigTests(unittest.TestCase):
+    def test_defaults_match_modes_guide(self) -> None:
+        config = parse_config({})
+        self.assertTrue(config.traffic_light.enabled)
+        self.assertFalse(config.agent.enabled)
+        self.assertEqual(config.agent.frame_ms, 400)
+
+    def test_all_four_combinations_parse(self) -> None:
+        for traffic in (True, False):
+            for agent in (True, False):
+                config = parse_config(
+                    {
+                        "traffic_light": {"enabled": traffic},
+                        "agent": {"enabled": agent},
+                    }
+                )
+                self.assertEqual(config.traffic_light.enabled, traffic)
+                self.assertEqual(config.agent.enabled, agent)
+
+    def test_config_clamps_agent_values(self) -> None:
+        config = parse_config({"agent": {"size": 30, "frame_ms": 50}})
+        self.assertEqual(config.agent.size, 32)
+        self.assertEqual(config.agent.frame_ms, 100)
+
+    def test_manager_writes_independent_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_file = Path(temp_dir) / "state.json"
+            config = BarConfig(
+                TrafficLightConfig(enabled=True, icon_dir="assets/traffic", size=32),
+                AgentConfig(enabled=True, icon_dir="assets/icons", size=32, frame_ms=400, follow="main"),
+            )
+            manager = StateManager(state_file, config)
+            manager.write(RED)
+            traffic = json.loads(state_file.read_text(encoding="utf-8"))
+            agent = json.loads((Path(temp_dir) / "agent.json").read_text(encoding="utf-8"))
+            self.assertEqual(traffic["class"], "red")
+            self.assertEqual(agent["class"], "working-0")
+            self.assertTrue((Path(temp_dir) / "indicator.svg").is_file())
+
+    def test_disabled_features_write_hidden_payloads(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_file = Path(temp_dir) / "state.json"
+            config = BarConfig(
+                TrafficLightConfig(enabled=False),
+                AgentConfig(enabled=False),
+            )
+            manager = StateManager(state_file, config)
+            manager.write(RED)
+            traffic = json.loads(state_file.read_text(encoding="utf-8"))
+            agent = json.loads((Path(temp_dir) / "agent.json").read_text(encoding="utf-8"))
+            self.assertEqual(traffic["class"], "hidden")
+            self.assertEqual(agent["class"], "hidden")
 
 
 class PermissionEventTests(unittest.TestCase):

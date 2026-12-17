@@ -26,10 +26,19 @@ style_path = Path(os.path.expanduser("~/.config/waybar/style.css"))
 stamp = os.environ["STAMP"]
 
 module_name = '"custom/opencode-status"'
+agent_module_name = '"custom/opencode-agent"'
 module_block = """
   // pixel-traffic-light:start
   "custom/opencode-status": {
     "exec": "~/.local/share/pixel-traffic-light/src/waybar_module.py",
+    "return-type": "json",
+    "format": "{}",
+    "tooltip": true,
+    "signal": 11,
+    "on-click": "~/.local/share/pixel-traffic-light/src/focus_opencode.py"
+  },
+  "custom/opencode-agent": {
+    "exec": "~/.local/share/pixel-traffic-light/src/waybar_agent_module.py",
     "return-type": "json",
     "format": "{}",
     "tooltip": true,
@@ -43,7 +52,11 @@ style_block = """
 
 /* pixel-traffic-light:start */
 /* pixel-traffic-light:rev:0 */
-#custom-opencode-status {
+/* install.sh writes this block into ~/.config/waybar/style.css, expanding
+   @HOME@ to your real home directory. Traffic light uses indicator.svg from
+   state.json; the agent switches PNG frames from agent.json. */
+#custom-opencode-status,
+#custom-opencode-agent {
   min-width: 16px;
   min-height: 16px;
   margin: 0 3px 0 7.5px;
@@ -55,68 +68,73 @@ style_block = """
   background-size: 16px 16px;
 }
 
-#custom-opencode-status.working-0 {
+#custom-opencode-status {
+  background-image: url("file://@HOME@/.local/state/pixel-traffic-light/indicator.svg");
+}
+
+#custom-opencode-agent.working-0 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/working-0.png");
 }
-#custom-opencode-status.working-1 {
+#custom-opencode-agent.working-1 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/working-1.png");
 }
-#custom-opencode-status.working-2 {
+#custom-opencode-agent.working-2 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/working-2.png");
 }
-#custom-opencode-status.working-3 {
+#custom-opencode-agent.working-3 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/working-3.png");
 }
-#custom-opencode-status.idle-0 {
+#custom-opencode-agent.idle-0 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/idle-0.png");
 }
-#custom-opencode-status.idle-1 {
+#custom-opencode-agent.idle-1 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/idle-1.png");
 }
-#custom-opencode-status.idle-2 {
+#custom-opencode-agent.idle-2 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/idle-2.png");
 }
-#custom-opencode-status.idle-3 {
+#custom-opencode-agent.idle-3 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/idle-3.png");
 }
-#custom-opencode-status.waiting-0 {
+#custom-opencode-agent.waiting-0 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/waiting-0.png");
 }
-#custom-opencode-status.waiting-1 {
+#custom-opencode-agent.waiting-1 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/waiting-1.png");
 }
-#custom-opencode-status.waiting-2 {
+#custom-opencode-agent.waiting-2 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/waiting-2.png");
 }
-#custom-opencode-status.waiting-3 {
+#custom-opencode-agent.waiting-3 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/waiting-3.png");
 }
-#custom-opencode-status.done-0 {
+#custom-opencode-agent.done-0 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/done-0.png");
 }
-#custom-opencode-status.done-1 {
+#custom-opencode-agent.done-1 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/done-1.png");
 }
-#custom-opencode-status.done-2 {
+#custom-opencode-agent.done-2 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/done-2.png");
 }
-#custom-opencode-status.done-3 {
+#custom-opencode-agent.done-3 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/done-3.png");
 }
-#custom-opencode-status.error-0 {
+#custom-opencode-agent.error-0 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/error-0.png");
 }
-#custom-opencode-status.error-1 {
+#custom-opencode-agent.error-1 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/error-1.png");
 }
-#custom-opencode-status.error-2 {
+#custom-opencode-agent.error-2 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/error-2.png");
 }
-#custom-opencode-status.error-3 {
+#custom-opencode-agent.error-3 {
   background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/error-3.png");
 }
 
-#custom-opencode-status.hidden {
+#custom-opencode-status.hidden,
+#custom-opencode-agent.hidden {
   min-width: 0;
   min-height: 0;
   margin: 0;
@@ -129,12 +147,12 @@ style_block = """
 """.replace("@HOME@", str(home)).rstrip() + "\n"
 
 config_text = config_path.read_text(encoding="utf-8")
-if module_name not in config_text:
+if module_name not in config_text or agent_module_name not in config_text:
     shutil.copy2(config_path, config_path.with_suffix(config_path.suffix + f".bak.{stamp}"))
     if '"custom/voxtype",' in config_text:
-        config_text = config_text.replace('"custom/voxtype",', '"custom/voxtype", "custom/opencode-status",', 1)
+        config_text = config_text.replace('"custom/voxtype",', '"custom/voxtype", "custom/opencode-status", "custom/opencode-agent",', 1)
     elif '"modules-center": [' in config_text:
-        config_text = config_text.replace('"modules-center": [', '"modules-center": ["custom/opencode-status", ', 1)
+        config_text = config_text.replace('"modules-center": [', '"modules-center": ["custom/opencode-status", "custom/opencode-agent", ', 1)
     config_text = config_text.rstrip()
     if config_text.endswith("}"):
         config_text = config_text[:-1] + module_block + "\n}\n"
@@ -148,7 +166,7 @@ if 'pixel-traffic-light:start' not in style_text:
     shutil.copy2(style_path, style_path.with_suffix(style_path.suffix + f".bak.{stamp}"))
     style_path.write_text(style_text.rstrip() + style_block, encoding="utf-8")
 else:
-    style_text = re.sub(r'\n?/\* pixel-traffic-light:start \*/.*?/\* pixel-traffic-light:end \*/\n?', style_block, style_text, flags=re.S)
+    style_text = re.sub(r'\n?/\* pixel-traffic-light:start \*/.*?/\* pixel-traffic-light:end \*/\n?', lambda _m: style_block, style_text, flags=re.S)
     style_path.write_text(style_text.rstrip() + "\n", encoding="utf-8")
 PY
 

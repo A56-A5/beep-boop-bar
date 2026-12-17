@@ -1,0 +1,14 @@
+{
+  "traffic_light": {
+    "enabled": true,
+    "icon_dir": "assets/traffic",
+    "size": 32
+  },
+  "agent": {
+    "enabled": false,
+    "icon_dir": "assets/icons",
+    "size": 32,
+    "frame_ms": 400,
+    "follow": "main"
+  }
+}

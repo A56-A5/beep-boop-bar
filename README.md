@@ -2,30 +2,48 @@
 
 Tiny Waybar pixel-agent indicator for OpenCode on Omarchy/Hyprland.
 
-## What It Does
+## Icon Modes
 
-- hidden: no `opencode` process is running.
-- idle (green): OpenCode is open and ready for a new prompt.
-- waiting (yellow): OpenCode is waiting on a real question or approval flow.
-- working (red): OpenCode is actively generating or running tools.
+Two independent icons can be enabled separately or together in
+`~/.config/beep-boop-bar/config.json` (see `config.example.json`):
 
-The bar shows a monochrome cream (`#d3c6aa`) animated pixel-art agent from
-`assets/icons/` (16/32/48/64 px sets, 4 frames per state: working, idle,
-waiting, done, error). Frames cycle every 400 ms and reset to frame 0 when the
-state changes. When several OpenCode instances are open, the tooltip breaks
-down each instance's state and the icon uses the highest-priority one.
+- **Pixel traffic light** (`traffic_light.enabled`, default on): the original
+  colored status icon. Hidden when no `opencode` process runs; `green` ready,
+  `yellow` waiting for input, `red` working. Several instances split the icon
+  into one wedge per instance.
+- **Pixel agent** (`agent.enabled`, default off): a monochrome cream (`#d3c6aa`)
+  animated pixel-art robot for the main agent. States: `working`, `idle`,
+  `waiting`, `done`, `error` (4 frames each, `frame_ms` default 400). With
+  several instances its state is picked by priority:
+  `error` > `waiting` > `working` > `done` > `idle`.
+
+Both read the same status source and write independent files, so running both
+at once shows two bar icons that never block each other:
+
+| `traffic_light` | `agent` | Result |
+|---|---|---|
+| on | off | traffic light only (default) |
+| off | on | animated agent only |
+| on | on | both icons |
+| off | off | neither icon |
+
+The traffic light is written to `~/.local/state/pixel-traffic-light/state.json`
+and `indicator.svg`; the agent to `~/.local/state/pixel-traffic-light/agent.json`.
 
 The monitor starts automatically as a systemd user service on login, so it survives full system restarts. It prefers OpenCode's local HTTP APIs when available and falls back to the durable SQLite store at `~/.local/share/opencode/opencode.db`. The fallback path is event-driven with inotify, with a small process-discovery interval so the indicator can appear/disappear automatically when the `opencode` process starts or exits.
 
-The live state is rewritten at `~/.local/state/pixel-traffic-light/state.json`,
-and Waybar is signalled to re-read it so the CSS class switches between frames.
+The live state is rewritten under `~/.local/state/pixel-traffic-light/`, and the
+bar re-reads it; the agent frames switch every `frame_ms`.
 
 ## Layout
 
 ```text
 beep-boop-bar/
 ├── assets/icons/
+├── assets/traffic/
+├── quickshell/
 ├── src/
+├── config.example.json
 ├── systemd/
 ├── waybar/
 ├── install.sh

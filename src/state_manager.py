@@ -2,29 +2,22 @@
 
 from __future__ import annotations
 
-import json
-import os
 import subprocess
-import tempfile
-import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from agent_icon import AgentIcon
+from config import BarConfig, default_config
+from traffic_icon import TrafficLightIcon
 
 
 WAYBAR_SIGNAL = 11
 WAYBAR_PLACEHOLDER = "■"
-FRAME_COUNT = 4
-FRAME_INTERVAL = 0.4
 
 SINGLE_TOOLTIPS = {
     "green": "Ready for a new prompt",
     "yellow": "Waiting for your input",
     "red": "OpenCode is working",
-}
-ICON_STATE = {
-    "green": "idle",
-    "yellow": "waiting",
-    "red": "working",
 }
 SINGLE_ALT = {
     "green": "ready",
@@ -67,22 +60,12 @@ class IndicatorState:
             return "hidden"
         return max(self.colors, key=lambda color: PRIORITY.get(color, 0))
 
-    @property
-    def icon_state(self) -> str:
-        if not self.colors:
-            return "hidden"
-        return ICON_STATE.get(self.color, "idle")
-
-    def payload(self, frame: int = 0) -> dict[str, object]:
-        if not self.colors:
-            css_class = "hidden"
-        else:
-            css_class = f"{self.icon_state}-{frame % FRAME_COUNT}"
+    def payload(self) -> dict[str, object]:
         return {
             # Waybar drops the widget when custom module text is empty.
             "text": WAYBAR_PLACEHOLDER,
             "alt": self.alt,
-            "class": css_class,
+            "class": self.color,
             "tooltip": self.tooltip,
         }
 
@@ -94,66 +77,42 @@ HIDDEN = IndicatorState((), "", "hidden")
 
 
 class StateManager:
-    def __init__(self, state_file: Path) -> None:
+    def __init__(self, state_file: Path, config: BarConfig | None = None) -> None:
         self.state_file = state_file
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        config = config or default_config()
+        self.config = config
+        self.traffic_light = TrafficLightIcon(
+            state_file,
+            state_file.parent / "indicator.svg",
+            enabled=config.traffic_light.enabled,
+        )
+        self.agent = AgentIcon(
+            state_file.parent / "agent.json",
+            enabled=config.agent.enabled,
+            frame_ms=config.agent.frame_ms,
+            size=config.agent.size,
+            icon_dir=config.agent.icon_dir,
+        )
         self._current: IndicatorState | None = None
-        self._frame = 0
-        self._last_frame_at = 0.0
-
-    def load(self) -> IndicatorState:
-        try:
-            payload = json.loads(self.state_file.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return HIDDEN
-        except json.JSONDecodeError:
-            return HIDDEN
-
-        color = str(payload.get("class", "hidden"))
-        if color == "hidden":
-            return HIDDEN
-        if color in SINGLE_ALT:
-            return IndicatorState.from_colors((color,))
-        return GREEN
 
     def write(self, state: IndicatorState, *, force: bool = False) -> None:
         if not force and state == self._current:
             return
 
         self._current = state
-        self._frame = 0
-        self._last_frame_at = time.monotonic()
-        self._emit()
+        traffic_written = self.traffic_light.write(state)
+        self.agent.set_state(state)
+        if traffic_written or self.config.agent.enabled:
+            self._signal_waybar()
 
     def next_frame_delay(self) -> float | None:
-        if not self._current or not self._current.colors:
-            return None
-        return max(0.0, FRAME_INTERVAL - (time.monotonic() - self._last_frame_at))
+        return self.agent.next_frame_delay()
 
     def tick(self) -> None:
-        if not self._current or not self._current.colors:
-            return
-        elapsed = time.monotonic() - self._last_frame_at
-        if elapsed < FRAME_INTERVAL:
-            return
-        steps = int(elapsed / FRAME_INTERVAL)
-        self._frame = (self._frame + steps) % FRAME_COUNT
-        self._last_frame_at = time.monotonic()
-        self._emit()
+        if self.agent.tick():
+            self._signal_waybar()
 
-    def _emit(self) -> None:
-        state = self._current
-        if state is None:
-            return
-        payload = state.payload(self._frame)
-        temp_fd, temp_path = tempfile.mkstemp(prefix="state-", suffix=".json", dir=self.state_file.parent)
-        try:
-            with os.fdopen(temp_fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle)
-                handle.write("\n")
-            os.replace(temp_path, self.state_file)
-        finally:
-            if os.path.exists(temp_path):
-                os.unlink(temp_path)
-
+    @staticmethod
+    def _signal_waybar() -> None:
         subprocess.run(["pkill", f"-RTMIN+{WAYBAR_SIGNAL}", "waybar"], check=False)

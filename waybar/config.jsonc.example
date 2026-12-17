@@ -1,9 +1,17 @@
 {
-  "modules-center": ["clock", "custom/voxtype", "custom/opencode-status"],
+  "modules-center": ["clock", "custom/voxtype", "custom/opencode-status", "custom/opencode-agent"],
 
   // pixel-traffic-light:start
   "custom/opencode-status": {
     "exec": "~/.local/share/pixel-traffic-light/src/waybar_module.py",
+    "return-type": "json",
+    "format": "{}",
+    "tooltip": true,
+    "signal": 11,
+    "on-click": "~/.local/share/pixel-traffic-light/src/focus_opencode.py"
+  },
+  "custom/opencode-agent": {
+    "exec": "~/.local/share/pixel-traffic-light/src/waybar_agent_module.py",
     "return-type": "json",
     "format": "{}",
     "tooltip": true,
