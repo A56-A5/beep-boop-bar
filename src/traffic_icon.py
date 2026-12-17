@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from pathlib import Path
 
 from render import write_svg
@@ -33,12 +31,4 @@ class TrafficLightIcon:
 
     def _write_payload(self, payload: dict[str, object]) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        temp_fd, temp_path = tempfile.mkstemp(prefix="traffic-", suffix=".json", dir=self.state_file.parent)
-        try:
-            with os.fdopen(temp_fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle)
-                handle.write("\n")
-            os.replace(temp_path, self.state_file)
-        finally:
-            if os.path.exists(temp_path):
-                os.unlink(temp_path)
+        self.state_file.write_text(json.dumps(payload) + "\n", encoding="utf-8")

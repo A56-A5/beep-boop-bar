@@ -88,14 +88,14 @@ class SegmentStateTests(unittest.TestCase):
         self.assertEqual(HIDDEN.payload()["class"], "hidden")
 
     def test_icon_frames_exist_for_every_state(self) -> None:
-        icon_dir = PROJECT_ROOT / "assets" / "icons"
-        for size in ("16", "32", "48", "64"):
-            for state in ("working", "idle", "waiting", "done", "error"):
-                for frame in range(4):
-                    self.assertTrue(
-                        (icon_dir / size / f"{state}-{frame}.png").is_file(),
-                        f"missing {size}/{state}-{frame}.png",
-                    )
+        frames_dir = PROJECT_ROOT / "assets" / "agent" / "frames"
+        animated_dir = PROJECT_ROOT / "assets" / "agent" / "animated"
+        for state in ("working", "idle", "waiting", "done", "error"):
+            self.assertTrue((animated_dir / f"{state}.svg").is_file())
+            for frame in range(4):
+                path = frames_dir / f"{state}-{frame}.svg"
+                self.assertTrue(path.is_file(), f"missing frames/{state}-{frame}.svg")
+                self.assertIn('shape-rendering="crispEdges"', path.read_text(encoding="utf-8"))
 
 
 class ModeConfigTests(unittest.TestCase):
@@ -127,7 +127,7 @@ class ModeConfigTests(unittest.TestCase):
             state_file = Path(temp_dir) / "state.json"
             config = BarConfig(
                 TrafficLightConfig(enabled=True, icon_dir="assets/traffic", size=32),
-                AgentConfig(enabled=True, icon_dir="assets/icons", size=32, frame_ms=400, follow="main"),
+                AgentConfig(enabled=True, icon_dir="assets/agent", size=32, frame_ms=400, follow="main"),
             )
             manager = StateManager(state_file, config)
             manager.write(RED)

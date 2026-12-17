@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "alvi.opencode-agent",
+  "name": "OpenCode Agent",
+  "version": "1.0.0",
+  "author": "alvi",
+  "description": "Animated pixel agent for OpenCode",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "OpenCode Agent",
+    "description": "Animated pixel agent for OpenCode",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "center"
+  }
+}

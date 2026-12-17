@@ -28,7 +28,8 @@ at once shows two bar icons that never block each other:
 | off | off | neither icon |
 
 The traffic light is written to `~/.local/state/pixel-traffic-light/state.json`
-and `indicator.svg`; the agent to `~/.local/state/pixel-traffic-light/agent.json`.
+and `indicator.svg`; the agent to `~/.local/state/pixel-traffic-light/agent.json` (frame class
+`<state>-<0..3>` pointing at `assets/agent/frames/`).
 
 The monitor starts automatically as a systemd user service on login, so it survives full system restarts. It prefers OpenCode's local HTTP APIs when available and falls back to the durable SQLite store at `~/.local/share/opencode/opencode.db`. The fallback path is event-driven with inotify, with a small process-discovery interval so the indicator can appear/disappear automatically when the `opencode` process starts or exits.
 
@@ -39,7 +40,7 @@ bar re-reads it; the agent frames switch every `frame_ms`.
 
 ```text
 beep-boop-bar/
-├── assets/icons/
+├── assets/agent/
 ├── assets/traffic/
 ├── quickshell/
 ├── src/

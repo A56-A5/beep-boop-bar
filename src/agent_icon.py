@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 import time
 from pathlib import Path
 
@@ -41,7 +39,7 @@ class AgentIcon:
         enabled: bool = False,
         frame_ms: int = 400,
         size: int = 32,
-        icon_dir: str = "assets/icons",
+        icon_dir: str = "assets/agent",
     ) -> None:
         self.state_file = state_file
         self.enabled = enabled
@@ -107,12 +105,4 @@ class AgentIcon:
     def _emit(self, state) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         payload = self.payload(state)
-        temp_fd, temp_path = tempfile.mkstemp(prefix="agent-", suffix=".json", dir=self.state_file.parent)
-        try:
-            with os.fdopen(temp_fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle)
-                handle.write("\n")
-            os.replace(temp_path, self.state_file)
-        finally:
-            if os.path.exists(temp_path):
-                os.unlink(temp_path)
+        self.state_file.write_text(json.dumps(payload) + "\n", encoding="utf-8")

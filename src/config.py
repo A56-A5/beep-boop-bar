@@ -16,7 +16,7 @@ DEFAULT_CONFIG = {
     },
     "agent": {
         "enabled": False,
-        "icon_dir": "assets/icons",
+        "icon_dir": "assets/agent",
         "size": 32,
         "frame_ms": 400,
         "follow": "main",
@@ -35,7 +35,7 @@ class TrafficLightConfig:
 @dataclass(frozen=True)
 class AgentConfig:
     enabled: bool = False
-    icon_dir: str = "assets/icons"
+    icon_dir: str = "assets/agent"
     size: int = 32
     frame_ms: int = 400
     follow: str = "main"

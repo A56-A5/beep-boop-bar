@@ -6,7 +6,7 @@
   },
   "agent": {
     "enabled": false,
-    "icon_dir": "assets/icons",
+    "icon_dir": "assets/agent",
     "size": 32,
     "frame_ms": 400,
     "follow": "main"

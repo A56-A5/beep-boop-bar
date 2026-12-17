@@ -28,7 +28,7 @@ BarWidget {
       }
       root.statusTooltip = String(data.tooltip || "OpenCode")
     } catch (e) {
-      root.statusClass = "hidden"
+      // Partial read while the service rewrites the file: keep last good state.
     }
   }
 
