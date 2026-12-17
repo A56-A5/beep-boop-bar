@@ -32,6 +32,29 @@ PROCESS_DISCOVERY_INTERVAL = 2.0
 REFRESH_MIN_INTERVAL = 1.0
 QUESTION_CACHE_TTL = 3.0
 DONE_WINDOW_MS = 5 * 60 * 1000
+TOOL_ACTIVITY = {
+    "read": "reading",
+    "glob": "reading",
+    "grep": "reading",
+    "webfetch": "reading",
+    "websearch": "reading",
+    "edit": "writing",
+    "write": "writing",
+    "apply_patch": "writing",
+    "patch": "writing",
+    "bash": "running-commands",
+    "task": "using-tool",
+    "skill": "using-tool",
+    "todowrite": "using-tool",
+}
+TEST_COMMAND_RE = re.compile(
+    r"\b(pytest|unittest|npm (run )?test|bun test|cargo test|go test|make test|vitest|jest|rspec|bats|ctest)\b",
+    re.IGNORECASE,
+)
+DEPLOY_COMMAND_RE = re.compile(
+    r"\b(git push|deploy|publish|release)\b",
+    re.IGNORECASE,
+)
 SESSION_FRESH_WINDOW_MS = 15 * 60 * 1000
 LOG_TAIL_BYTES = 1_048_576
 RUN_PATTERN = re.compile(r"\brun=([0-9A-Za-z]+)")
@@ -287,9 +310,9 @@ class OpenCodeMonitor:
             if session_id in waiting:
                 colors[session_id] = "yellow"
             elif kind == "busy":
-                colors[session_id] = "red"
+                colors[session_id] = "thinking"
             elif kind == "retry":
-                colors[session_id] = "yellow" if state.get("action") else "red"
+                colors[session_id] = "waiting" if state.get("action") else "coffee"
             else:
                 colors[session_id] = "green"
 
@@ -410,19 +433,29 @@ class OpenCodeMonitor:
             ):
                 return "yellow"
 
-            if self._query_exists(
-                connection,
+            active_tool = connection.execute(
                 """
-                select 1
+                select json_extract(data, '$.tool'),
+                       json_extract(data, '$.state.input.command')
                 from part
                 where json_extract(data, '$.type') = 'tool'
                   and session_id = ?
+                  and json_extract(data, '$.tool') != 'question'
                   and json_extract(data, '$.state.status') in ('pending', 'running')
+                order by time_updated desc
                 limit 1
                 """,
                 parameters,
-            ):
-                return "red"
+            ).fetchone()
+            if active_tool is not None:
+                tool_name, command = active_tool
+                activity = TOOL_ACTIVITY.get(str(tool_name or ""), "using-tool")
+                if activity == "running-commands" and isinstance(command, str):
+                    if TEST_COMMAND_RE.search(command):
+                        activity = "testing"
+                    elif DEPLOY_COMMAND_RE.search(command):
+                        activity = "deploy"
+                return activity
 
             latest = connection.execute(
                 """
@@ -443,7 +476,7 @@ class OpenCodeMonitor:
             return "green"
         completed, has_error = latest
         if completed is None:
-            return "red"
+            return "thinking"
         if has_error:
             return "error"
         try:
@@ -653,9 +686,9 @@ class OpenCodeMonitor:
                         or session_id in yellow_roots
                     ):
                         colors.append("yellow")
-                    elif db_color in ("red", "yellow"):
+                    elif db_color not in ("green", "idle", "done", "error"):
                         colors.append(db_color)
-                    elif server_color in ("red", "yellow"):
+                    elif server_color not in (None, "green", "idle"):
                         colors.append(server_color)
                     elif db_color in ("error", "done"):
                         colors.append(db_color)

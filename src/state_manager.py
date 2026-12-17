@@ -6,7 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_icon import AgentIcon
+from agent_icon import COLOR_TO_STATE, STATE_PRIORITY, AgentIcon
 from config import BarConfig, default_config
 from traffic_icon import TrafficLightIcon
 
@@ -14,28 +14,37 @@ from traffic_icon import TrafficLightIcon
 WAYBAR_SIGNAL = 11
 WAYBAR_PLACEHOLDER = "■"
 
-SINGLE_TOOLTIPS = {
-    "green": "Idle — ready for a new prompt",
-    "yellow": "Waiting for your input",
-    "red": "OpenCode is working",
-    "done": "Done — finished working",
-    "error": "OpenCode hit an error",
+STATE_META = {
+    "working": ("OpenCode is working", "working", "working"),
+    "idle": ("Idle — ready for a new prompt", "idle", "idle"),
+    "waiting": ("Waiting for your input", "waiting", "waiting"),
+    "done": ("Done — finished working", "done", "done"),
+    "error": ("OpenCode hit an error", "error", "error"),
+    "thinking": ("Thinking…", "thinking", "thinking"),
+    "reading": ("Reading files…", "reading", "reading"),
+    "writing": ("Writing files…", "writing", "writing"),
+    "using-tool": ("Using a tool…", "using-tool", "using-tool"),
+    "running-commands": ("Running commands…", "running-commands", "running-commands"),
+    "testing": ("Running tests…", "testing", "testing"),
+    "walking": ("Fetching…", "walking", "walking"),
+    "greeting": ("Hi!", "greeting", "greeting"),
+    "coffee": ("On a break…", "coffee", "coffee"),
+    "dance": ("Celebrating!", "dance", "dance"),
+    "buffering": ("Loading…", "buffering", "buffering"),
+    "deploy": ("Deploying…", "deploy", "deploy"),
+    "sleeping": ("Sleeping…", "sleeping", "sleeping"),
 }
-SINGLE_ALT = {
-    "green": "idle",
-    "yellow": "waiting",
-    "red": "working",
-    "done": "done",
-    "error": "error",
-}
-STATE_LABELS = (
+SINGLE_TOOLTIPS = {state: meta[0] for state, meta in STATE_META.items()}
+SINGLE_TOOLTIPS.update({"red": STATE_META["working"][0], "yellow": STATE_META["waiting"][0], "green": STATE_META["idle"][0]})
+SINGLE_ALT = {state: meta[1] for state, meta in STATE_META.items()}
+SINGLE_ALT.update({"red": "working", "yellow": "waiting", "green": "idle"})
+STATE_LABELS = tuple((state, meta[2]) for state, meta in STATE_META.items()) + (
     ("red", "working"),
     ("yellow", "waiting"),
     ("green", "idle"),
-    ("done", "done"),
-    ("error", "error"),
 )
-PRIORITY = {"error": 5, "yellow": 4, "red": 3, "done": 2, "green": 1}
+PRIORITY = dict(STATE_PRIORITY)
+PRIORITY.update({"red": 60, "yellow": 95, "green": 20})
 
 
 @dataclass(frozen=True)

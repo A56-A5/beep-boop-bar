@@ -11,11 +11,25 @@ from pathlib import Path
 COLOR_HEX = {
     "green": "#4ed944",
     "idle": "#4ed944",
+    "sleeping": "#4ed944",
     "done": "#4ed944",
     "yellow": "#ffd24a",
+    "waiting": "#ffd24a",
+    "coffee": "#ffd24a",
     "red": "#e14b4b",
     "working": "#e14b4b",
     "error": "#e14b4b",
+    "thinking": "#e14b4b",
+    "reading": "#e14b4b",
+    "writing": "#e14b4b",
+    "using-tool": "#e14b4b",
+    "running-commands": "#e14b4b",
+    "testing": "#e14b4b",
+    "walking": "#e14b4b",
+    "greeting": "#e14b4b",
+    "dance": "#e14b4b",
+    "buffering": "#e14b4b",
+    "deploy": "#e14b4b",
 }
 
 # Pixel-art circle used by the original single-light assets. Kept as rects so

@@ -307,7 +307,7 @@ class MonitorFallbackTests(unittest.TestCase):
             connection.close()
 
             monitor = FakeMonitor(db_path, [111])
-            self.assertEqual(monitor.snapshot(), RED)
+            self.assertEqual(monitor.snapshot().colors, ("running-commands",))
 
     def test_pending_permission_wins_over_running_tool(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -383,7 +383,7 @@ class MonitorFallbackTests(unittest.TestCase):
             # Explicit reply resolves the ask → falls back to DB (running tool = red).
             with log_path.open("a", encoding="utf-8") as handle:
                 handle.write('timestamp=t run=abc123 message=replied requestID=per_1 reply="once"\n')
-            self.assertEqual(monitor.snapshot(), RED)
+            self.assertEqual(monitor.snapshot().colors, ("running-commands",))
 
     def test_matching_evaluated_pattern_resolves_permission_ask(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -426,7 +426,7 @@ class MonitorFallbackTests(unittest.TestCase):
                     'timestamp=t run=abc123 message=evaluated permission=bash pattern="cat /etc/os-release" '
                     "action.permission=* action.action=allow action.pattern=*\n"
                 )
-            self.assertEqual(monitor.snapshot(), RED)
+            self.assertEqual(monitor.snapshot().colors, ("running-commands",))
 
     def test_stale_permission_ask_is_dropped_when_session_idle(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -519,7 +519,7 @@ class MonitorFallbackTests(unittest.TestCase):
 
             monitor = FakeMonitor(db_path, [111, 222])
             state = monitor.snapshot()
-            self.assertEqual(state.colors, ("red", "green"))
+            self.assertEqual(state.colors, ("running-commands", "green"))
 
     def test_fresh_unmatched_dir_session_beats_stale_cwd_session(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -551,7 +551,7 @@ class MonitorFallbackTests(unittest.TestCase):
                 {111: "/home/alvi", 222: "/home/alvi"},
             )
             state = monitor.snapshot()
-            self.assertEqual(state.colors, ("red", "red"))
+            self.assertEqual(state.colors, ("running-commands", "running-commands"))
 
     def _seed_assistant(self, temp_dir: str, *, completed: int | None, error: bool = False) -> Path:
         db_path = Path(temp_dir) / "opencode.db"
@@ -632,7 +632,81 @@ class MonitorFallbackTests(unittest.TestCase):
             connection.commit()
             connection.close()
             monitor = FakeMonitor(db_path, [111])
-            self.assertEqual(monitor.snapshot().colors, ("red",))
+            self.assertEqual(monitor.snapshot().colors, ("running-commands",))
+
+    def _snapshot_with_tool(self, tool: str, command: str | None = None) -> tuple[str, ...]:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                ("ses_tool", temp_dir, 200),
+            )
+            state: dict[str, object] = {"status": "running"}
+            if command is not None:
+                state["input"] = {"command": command}
+            connection.execute(
+                "insert into part (id, message_id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?)",
+                (
+                    "part-tool",
+                    "msg-tool",
+                    "ses_tool",
+                    200,
+                    200,
+                    json.dumps({"type": "tool", "tool": tool, "state": state}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+            return FakeMonitor(db_path, [111]).snapshot().colors
+
+    def test_tool_activities_are_detected(self) -> None:
+        self.assertEqual(self._snapshot_with_tool("read"), ("reading",))
+        self.assertEqual(self._snapshot_with_tool("grep"), ("reading",))
+        self.assertEqual(self._snapshot_with_tool("edit"), ("writing",))
+        self.assertEqual(self._snapshot_with_tool("write"), ("writing",))
+        self.assertEqual(self._snapshot_with_tool("task"), ("using-tool",))
+        self.assertEqual(self._snapshot_with_tool("bash", "ls -la"), ("running-commands",))
+        self.assertEqual(self._snapshot_with_tool("bash", "pytest -q"), ("testing",))
+        self.assertEqual(self._snapshot_with_tool("bash", "git push origin main"), ("deploy",))
+
+    def test_generating_without_tool_is_thinking(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "opencode.db"
+            self.create_db(db_path)
+            connection = sqlite3.connect(db_path)
+            connection.execute(
+                "insert into session (id, directory, time_updated) values (?, ?, ?)",
+                ("ses_think", temp_dir, 200),
+            )
+            connection.execute(
+                "insert into message (id, session_id, time_created, time_updated, data) values (?, ?, ?, ?, ?)",
+                (
+                    "msg-think",
+                    "ses_think",
+                    200,
+                    200,
+                    json.dumps({"role": "assistant", "time": {"created": 200}}),
+                ),
+            )
+            connection.commit()
+            connection.close()
+            monitor = FakeMonitor(db_path, [111])
+            self.assertEqual(monitor.snapshot().colors, ("thinking",))
+
+    def test_server_busy_is_thinking_and_retry_is_waiting_or_coffee(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            monitor = FakeMonitor(Path(temp_dir) / "opencode.db", [])
+            responses = [
+                {"ok": True},
+                {"ses_a": {"type": "busy"}, "ses_b": {"type": "retry"}, "ses_c": {"type": "retry", "action": "retry"}},
+                [],
+                [],
+            ]
+            monitor._request_json = lambda *args, **kwargs: responses.pop(0)
+            status = OpenCodeMonitor._server_status(monitor)
+            self.assertEqual(status, {"ses_a": "thinking", "ses_b": "coffee", "ses_c": "waiting"})
 
     def test_no_live_opencode_process_hides_indicator(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
