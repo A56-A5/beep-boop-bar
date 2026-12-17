@@ -6,11 +6,11 @@ the colored **pixel traffic light** for every instance at once, and the cream
 
 ![Pixel buddy states](docs/buddy-states.gif)
 
-Live bar (clock + buddy):
+Live bar (clock + buddy, animated):
 
-![Bar screenshot](docs/screenshot.png)
+![Bar screenshot](docs/screenshot.gif)
 
-Traffic light (multi-instance wedges):
+Traffic light (3 instances: red / yellow / green wedges):
 
 ![Traffic light](docs/traffic-light.png)
 
