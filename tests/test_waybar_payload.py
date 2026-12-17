@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -17,7 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = PROJECT_ROOT / "src"
 sys.path.insert(0, str(SRC_DIR))
 
-from agent_icon import resolve_agent_state  # noqa: E402
+from agent_icon import AgentIcon, resolve_agent_state  # noqa: E402
 from config import AgentConfig, BarConfig, TrafficLightConfig, parse_config  # noqa: E402
 from opencode_monitor import ApiEventWatcher, OpenCodeMonitor, ServerConfig  # noqa: E402
 from state_manager import GREEN, HIDDEN, RED, YELLOW, IndicatorState, StateManager  # noqa: E402
@@ -149,7 +150,7 @@ class ModeConfigTests(unittest.TestCase):
             traffic = json.loads(state_file.read_text(encoding="utf-8"))
             agent = json.loads((Path(temp_dir) / "agent.json").read_text(encoding="utf-8"))
             self.assertEqual(traffic["class"], "red")
-            self.assertEqual(agent["class"], "working-0")
+            self.assertEqual(agent["class"], "greeting-0")
             self.assertTrue((Path(temp_dir) / "indicator.svg").is_file())
 
     def test_disabled_features_write_hidden_payloads(self) -> None:
@@ -165,6 +166,108 @@ class ModeConfigTests(unittest.TestCase):
             agent = json.loads((Path(temp_dir) / "agent.json").read_text(encoding="utf-8"))
             self.assertEqual(traffic["class"], "hidden")
             self.assertEqual(agent["class"], "hidden")
+
+
+class AgentStateMachineTests(unittest.TestCase):
+    class FixedRng:
+        def __init__(self, roll: float = 0.1) -> None:
+            self.roll = roll
+
+        def uniform(self, low: float, high: float) -> float:
+            return low
+
+        def random(self) -> float:
+            return self.roll
+
+    def make_icon(self, temp_dir: str, roll: float = 0.1) -> AgentIcon:
+        icon = AgentIcon(
+            Path(temp_dir) / "agent.json",
+            enabled=True,
+            state_map={},
+        )
+        icon._rng = self.FixedRng(roll)
+        return icon
+
+    def test_session_start_greets_then_works(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            icon = self.make_icon(temp_dir)
+            with mock.patch("agent_icon.time.monotonic", return_value=100.0):
+                icon.set_state(RED)
+            self.assertEqual(icon.agent_state, "greeting")
+            with mock.patch("agent_icon.time.monotonic", return_value=102.0):
+                icon.tick()
+            self.assertEqual(icon.agent_state, "working")
+
+    def test_generic_working_rotates_variants(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            icon = self.make_icon(temp_dir)
+            with mock.patch("agent_icon.time.monotonic", return_value=100.0):
+                icon.set_state(RED)
+            with mock.patch("agent_icon.time.monotonic", return_value=102.0):
+                icon.tick()
+            with mock.patch("agent_icon.time.monotonic", return_value=107.0):
+                icon.tick()
+            self.assertEqual(icon.agent_state, "thinking")
+
+    def test_idle_coffee_interlude_then_back_to_idle(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            icon = self.make_icon(temp_dir)
+            with mock.patch("agent_icon.time.monotonic", return_value=100.0):
+                icon.set_state(GREEN)
+                icon._next_interlude_at = 101.0
+            with mock.patch("agent_icon.time.monotonic", return_value=102.0):
+                icon.tick()
+            self.assertEqual(icon.agent_state, "coffee")
+            with mock.patch("agent_icon.time.monotonic", return_value=120.0):
+                icon.tick()
+            self.assertEqual(icon.agent_state, "idle")
+
+    def test_idle_never_repeats_same_interlude(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            icon = self.make_icon(temp_dir, roll=0.81)
+            with mock.patch("agent_icon.time.monotonic", return_value=100.0):
+                icon.set_state(GREEN)
+                icon._last_interlude = "coffee"
+                icon._next_interlude_at = 101.0
+            with mock.patch("agent_icon.time.monotonic", return_value=102.0):
+                icon.tick()
+            self.assertEqual(icon.agent_state, "dance")
+
+    def test_idle_falls_asleep_and_wakes_with_greeting(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            icon = self.make_icon(temp_dir)
+            with mock.patch("agent_icon.time.monotonic", return_value=100.0):
+                icon.set_state(GREEN)
+                icon._sleep_after = 10.0
+            with mock.patch("agent_icon.time.monotonic", return_value=115.0):
+                icon.tick()
+            self.assertEqual(icon.agent_state, "sleeping")
+            with mock.patch("agent_icon.time.monotonic", return_value=120.0):
+                icon.set_state(RED)
+            self.assertEqual(icon.agent_state, "greeting")
+
+    def test_dance_may_follow_done_without_interrupting_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            icon = self.make_icon(temp_dir, roll=0.1)
+            with mock.patch("agent_icon.time.monotonic", return_value=100.0):
+                icon.set_state(GREEN)
+                icon.set_state(IndicatorState.from_colors(("done",)))
+            self.assertEqual(icon.agent_state, "done")
+            with mock.patch("agent_icon.time.monotonic", return_value=105.0):
+                icon.tick()
+            self.assertEqual(icon.agent_state, "done")
+            with mock.patch("agent_icon.time.monotonic", return_value=110.0):
+                icon.set_state(GREEN)
+            self.assertEqual(icon.agent_state, "dance")
+
+    def test_events_ignore_idle_timers(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            icon = self.make_icon(temp_dir)
+            with mock.patch("agent_icon.time.monotonic", return_value=100.0):
+                icon.set_state(IndicatorState.from_colors(("error",)))
+            with mock.patch("agent_icon.time.monotonic", return_value=5000.0):
+                icon.tick()
+            self.assertEqual(icon.agent_state, "error")
 
 
 class PermissionEventTests(unittest.TestCase):
@@ -670,6 +773,9 @@ class MonitorFallbackTests(unittest.TestCase):
         self.assertEqual(self._snapshot_with_tool("bash", "ls -la"), ("running-commands",))
         self.assertEqual(self._snapshot_with_tool("bash", "pytest -q"), ("testing",))
         self.assertEqual(self._snapshot_with_tool("bash", "git push origin main"), ("deploy",))
+        self.assertEqual(self._snapshot_with_tool("bash", "pacman -S vim"), ("buffering",))
+        self.assertEqual(self._snapshot_with_tool("bash", "git clone https://x/y"), ("walking",))
+        self.assertEqual(self._snapshot_with_tool("webfetch"), ("walking",))
 
     def test_generating_without_tool_is_thinking(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

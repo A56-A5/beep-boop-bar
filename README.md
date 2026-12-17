@@ -47,43 +47,49 @@ Both icons are independent and configured in
   `assets/agent/frames/` (18 states × 4 frames, swapped every `frame_ms`),
   plus self-looping SVGs in `assets/agent/animated/`.
 
-## Buddy States
+## Buddy States (18 modes)
 
-Core status:
+### 1. Event-driven — always real, never random
+
+These override everything else:
 
 | State | Trigger |
 |---|---|
-| `working` | agent busy (fallback when no specific activity is known) |
-| `idle` | first open with no input, or 5+ minutes after `done` |
+| `error` | latest assistant message ended with an error (quota limit, abort, …) |
 | `waiting` | question / permission prompt, or retry awaiting action |
 | `done` | latest assistant reply completed within the last 5 minutes |
-| `error` | latest assistant message ended with an error (quota limit, abort, …) |
+| `greeting` | brief hello when a session starts or activity returns after idle/sleeping |
+| `deploy` | real deploy / `git push` / publish / release command |
 
-Activities auto-detected from the running tool / server state:
+### 2. Idle pool — random interludes when nothing is happening
+
+`idle` is the default face (also after 5 minutes of `done`). While idle:
+
+- `coffee` plays a 5–10 s break every so often (also real state for rate-limit retry).
+- `dance` is a rare treat, sometimes right after `done`.
+- `sleeping` takes over after ~10–15 minutes of quiet and stays until something happens.
+- Wake-up order: `sleeping` → `greeting` (brief) → real activity.
+- Random interludes never interrupt `error`, `waiting` or `done`, never run while
+  working, and the same interlude never repeats twice in a row.
+
+### 3. Working pool — the busy variants
+
+Follows what the agent is really doing:
 
 | State | Trigger |
 |---|---|
-| `thinking` | assistant generating with no tool active, or server `busy` |
-| `reading` | `read`, `grep`, `glob`, `webfetch`, `websearch` |
+| `reading` | `read`, `grep`, `glob`, `websearch` |
 | `writing` | `edit`, `write`, `apply_patch`, `patch` |
-| `using-tool` | `task`, `skill`, `todowrite`, other tools |
 | `running-commands` | `bash` command |
+| `using-tool` | `task`, `skill`, `todowrite`, other tools |
 | `testing` | `bash` running pytest / unittest / npm test / cargo test / … |
-| `deploy` | `bash` running `git push` / deploy / publish / release |
-| `coffee` | server `retry` with no action (rate-limit wait) |
+| `thinking` | assistant generating with no tool active, or server `busy` |
+| `buffering` | `bash` downloading/installing (curl, wget, pip/npm install, pacman -S, …) |
+| `walking` | `webfetch`, `git clone`, `rsync`, `scp` |
+| `working` | nothing specific known; rotates working → thinking → reading → writing every 4 s |
 
-Available via `agent.state_map` (not auto-detected):
-
-| State | Look |
-|---|---|
-| `walking` | eyes forward, feet alternate |
-| `greeting` | happy open mouth, waving paw |
-| `dance` | sways and bounces, music note |
-| `buffering` | progress bar fills under chin |
-| `sleeping` | head dips, floating "z" |
-
-`state_map` remaps a detected color/state to any icon state, e.g.
-`{"red": "thinking", "green": "sleeping"}`. With several instances the buddy
+`state_map` can remap any detected color/state to another icon state, e.g.
+`{"red": "writing", "green": "sleeping"}`. With several instances the buddy
 picks by priority: `error` > `waiting` > `running-commands` > `using-tool` >
 `testing` > `writing` > `reading` > `thinking` > `working` > `done` > `idle`.
 

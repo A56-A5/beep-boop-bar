@@ -36,7 +36,7 @@ TOOL_ACTIVITY = {
     "read": "reading",
     "glob": "reading",
     "grep": "reading",
-    "webfetch": "reading",
+    "webfetch": "walking",
     "websearch": "reading",
     "edit": "writing",
     "write": "writing",
@@ -53,6 +53,14 @@ TEST_COMMAND_RE = re.compile(
 )
 DEPLOY_COMMAND_RE = re.compile(
     r"\b(git push|deploy|publish|release)\b",
+    re.IGNORECASE,
+)
+BUFFERING_COMMAND_RE = re.compile(
+    r"\b(curl|wget|pip install|npm install|pnpm install|bun install|yay -S|paru -S|pacman -S|apt install|docker pull|git fetch)\b",
+    re.IGNORECASE,
+)
+WALKING_COMMAND_RE = re.compile(
+    r"\b(git clone|rsync|scp)\b",
     re.IGNORECASE,
 )
 SESSION_FRESH_WINDOW_MS = 15 * 60 * 1000
@@ -455,6 +463,10 @@ class OpenCodeMonitor:
                         activity = "testing"
                     elif DEPLOY_COMMAND_RE.search(command):
                         activity = "deploy"
+                    elif BUFFERING_COMMAND_RE.search(command):
+                        activity = "buffering"
+                    elif WALKING_COMMAND_RE.search(command):
+                        activity = "walking"
                 return activity
 
             latest = connection.execute(
