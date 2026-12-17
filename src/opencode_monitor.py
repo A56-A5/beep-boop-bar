@@ -740,7 +740,11 @@ class OpenCodeMonitor:
                     timeout = max(0.0, REFRESH_MIN_INTERVAL - (time.monotonic() - last_refresh))
                 else:
                     timeout = PROCESS_DISCOVERY_INTERVAL
+                frame_delay = self.state_manager.next_frame_delay()
+                if frame_delay is not None:
+                    timeout = min(timeout, frame_delay)
                 events = self.selector.select(timeout=timeout)
+                self.state_manager.tick()
                 if not events and not pending:
                     pending = True
                 for key, _mask in events:

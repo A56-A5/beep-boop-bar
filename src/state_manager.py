@@ -4,24 +4,27 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from render import write_svg
-
 
 WAYBAR_SIGNAL = 11
-STYLE_START = "/* pixel-traffic-light:start */"
-STYLE_REVISION = re.compile(r"(/\* pixel-traffic-light:rev:)(\d+)( \*/)")
 WAYBAR_PLACEHOLDER = "■"
+FRAME_COUNT = 4
+FRAME_INTERVAL = 0.4
 
 SINGLE_TOOLTIPS = {
     "green": "Ready for a new prompt",
     "yellow": "Waiting for your input",
     "red": "OpenCode is working",
+}
+ICON_STATE = {
+    "green": "idle",
+    "yellow": "waiting",
+    "red": "working",
 }
 SINGLE_ALT = {
     "green": "ready",
@@ -64,12 +67,22 @@ class IndicatorState:
             return "hidden"
         return max(self.colors, key=lambda color: PRIORITY.get(color, 0))
 
-    def payload(self) -> dict[str, object]:
+    @property
+    def icon_state(self) -> str:
+        if not self.colors:
+            return "hidden"
+        return ICON_STATE.get(self.color, "idle")
+
+    def payload(self, frame: int = 0) -> dict[str, object]:
+        if not self.colors:
+            css_class = "hidden"
+        else:
+            css_class = f"{self.icon_state}-{frame % FRAME_COUNT}"
         return {
             # Waybar drops the widget when custom module text is empty.
             "text": WAYBAR_PLACEHOLDER,
             "alt": self.alt,
-            "class": self.color,
+            "class": css_class,
             "tooltip": self.tooltip,
         }
 
@@ -81,17 +94,12 @@ HIDDEN = IndicatorState((), "", "hidden")
 
 
 class StateManager:
-    def __init__(
-        self,
-        state_file: Path,
-        svg_file: Path | None = None,
-        style_file: Path | None = None,
-    ) -> None:
+    def __init__(self, state_file: Path) -> None:
         self.state_file = state_file
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.svg_file = svg_file
-        self.style_file = style_file
         self._current: IndicatorState | None = None
+        self._frame = 0
+        self._last_frame_at = 0.0
 
     def load(self) -> IndicatorState:
         try:
@@ -112,10 +120,32 @@ class StateManager:
         if not force and state == self._current:
             return
 
-        if self.svg_file is not None and state.colors:
-            write_svg(self.svg_file, state.colors)
+        self._current = state
+        self._frame = 0
+        self._last_frame_at = time.monotonic()
+        self._emit()
 
-        payload = state.payload()
+    def next_frame_delay(self) -> float | None:
+        if not self._current or not self._current.colors:
+            return None
+        return max(0.0, FRAME_INTERVAL - (time.monotonic() - self._last_frame_at))
+
+    def tick(self) -> None:
+        if not self._current or not self._current.colors:
+            return
+        elapsed = time.monotonic() - self._last_frame_at
+        if elapsed < FRAME_INTERVAL:
+            return
+        steps = int(elapsed / FRAME_INTERVAL)
+        self._frame = (self._frame + steps) % FRAME_COUNT
+        self._last_frame_at = time.monotonic()
+        self._emit()
+
+    def _emit(self) -> None:
+        state = self._current
+        if state is None:
+            return
+        payload = state.payload(self._frame)
         temp_fd, temp_path = tempfile.mkstemp(prefix="state-", suffix=".json", dir=self.state_file.parent)
         try:
             with os.fdopen(temp_fd, "w", encoding="utf-8") as handle:
@@ -126,38 +156,4 @@ class StateManager:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
 
-        self._current = state
-
-        # Waybar caches CSS background images per URL and only reloads on a real
-        # style change, so bump a revision comment to make it re-read the SVG.
-        if state.colors:
-            self._reload_style()
-
         subprocess.run(["pkill", f"-RTMIN+{WAYBAR_SIGNAL}", "waybar"], check=False)
-
-    def _reload_style(self) -> None:
-        if self.style_file is None:
-            return
-        try:
-            text = self.style_file.read_text(encoding="utf-8")
-        except OSError:
-            return
-
-        match = STYLE_REVISION.search(text)
-        if match:
-            updated = STYLE_REVISION.sub(
-                lambda found: f"{found.group(1)}{int(found.group(2)) + 1}{found.group(3)}",
-                text,
-                count=1,
-            )
-        elif STYLE_START in text:
-            updated = text.replace(STYLE_START, STYLE_START + "\n/* pixel-traffic-light:rev:1 */", 1)
-        else:
-            return
-
-        if updated == text:
-            return
-        try:
-            self.style_file.write_text(updated, encoding="utf-8")
-        except OSError:
-            pass

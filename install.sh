@@ -44,16 +44,76 @@ style_block = """
 /* pixel-traffic-light:start */
 /* pixel-traffic-light:rev:0 */
 #custom-opencode-status {
-  min-width: 14px;
-  min-height: 14px;
+  min-width: 16px;
+  min-height: 16px;
   margin: 0 3px 0 7.5px;
   padding: 0;
   color: transparent;
   background-color: transparent;
-  background-image: url("file://@HOME@/.local/state/pixel-traffic-light/indicator.svg");
   background-position: center;
   background-repeat: no-repeat;
-  background-size: 12px 12px;
+  background-size: 16px 16px;
+}
+
+#custom-opencode-status.working-0 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/working-0.png");
+}
+#custom-opencode-status.working-1 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/working-1.png");
+}
+#custom-opencode-status.working-2 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/working-2.png");
+}
+#custom-opencode-status.working-3 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/working-3.png");
+}
+#custom-opencode-status.idle-0 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/idle-0.png");
+}
+#custom-opencode-status.idle-1 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/idle-1.png");
+}
+#custom-opencode-status.idle-2 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/idle-2.png");
+}
+#custom-opencode-status.idle-3 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/idle-3.png");
+}
+#custom-opencode-status.waiting-0 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/waiting-0.png");
+}
+#custom-opencode-status.waiting-1 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/waiting-1.png");
+}
+#custom-opencode-status.waiting-2 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/waiting-2.png");
+}
+#custom-opencode-status.waiting-3 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/waiting-3.png");
+}
+#custom-opencode-status.done-0 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/done-0.png");
+}
+#custom-opencode-status.done-1 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/done-1.png");
+}
+#custom-opencode-status.done-2 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/done-2.png");
+}
+#custom-opencode-status.done-3 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/done-3.png");
+}
+#custom-opencode-status.error-0 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/error-0.png");
+}
+#custom-opencode-status.error-1 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/error-1.png");
+}
+#custom-opencode-status.error-2 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/error-2.png");
+}
+#custom-opencode-status.error-3 {
+  background-image: url("file://@HOME@/.local/share/pixel-traffic-light/assets/icons/16/error-3.png");
 }
 
 #custom-opencode-status.hidden {

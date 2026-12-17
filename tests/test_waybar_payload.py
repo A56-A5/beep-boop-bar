@@ -18,7 +18,6 @@ SRC_DIR = PROJECT_ROOT / "src"
 sys.path.insert(0, str(SRC_DIR))
 
 from opencode_monitor import ApiEventWatcher, OpenCodeMonitor, ServerConfig  # noqa: E402
-from render import render_svg  # noqa: E402
 from state_manager import GREEN, HIDDEN, RED, YELLOW, IndicatorState, StateManager  # noqa: E402
 
 
@@ -62,30 +61,42 @@ class WaybarPayloadTests(unittest.TestCase):
             )
         payload = json.loads(result.stdout)
         self.assertTrue(payload["text"].strip())
-        self.assertEqual(payload["class"], "red")
+        self.assertEqual(payload["class"], "working-0")
 
 
 class SegmentStateTests(unittest.TestCase):
-    def test_single_color_uses_full_pixel_circle(self) -> None:
-        svg = render_svg(("green",))
-        self.assertIn("#4ed944", svg)
-        self.assertIn("<rect", svg)
-        self.assertNotIn("<path", svg)
+    def test_single_color_maps_to_icon_state(self) -> None:
+        self.assertEqual(GREEN.icon_state, "idle")
+        self.assertEqual(YELLOW.icon_state, "waiting")
+        self.assertEqual(RED.icon_state, "working")
 
-    def test_multiple_colors_render_one_wedge_each(self) -> None:
-        svg = render_svg(("red", "green"))
-        self.assertEqual(svg.count("<path"), 2)
-        self.assertIn("#e14b4b", svg)
-        self.assertIn("#4ed944", svg)
+    def test_payload_cycles_frames(self) -> None:
+        classes = {RED.payload(frame)["class"] for frame in range(4)}
+        self.assertEqual(
+            classes,
+            {"working-0", "working-1", "working-2", "working-3"},
+        )
 
     def test_state_keeps_all_segment_colors(self) -> None:
         state = IndicatorState.from_colors(("red", "green"))
         self.assertEqual(state.colors, ("red", "green"))
         self.assertEqual(state.color, "red")
+        self.assertEqual(state.icon_state, "working")
         self.assertIn("2 OpenCode instances", state.tooltip)
 
     def test_empty_state_is_hidden(self) -> None:
         self.assertIs(IndicatorState.from_colors(()), HIDDEN)
+        self.assertEqual(HIDDEN.payload()["class"], "hidden")
+
+    def test_icon_frames_exist_for_every_state(self) -> None:
+        icon_dir = PROJECT_ROOT / "assets" / "icons"
+        for size in ("16", "32", "48", "64"):
+            for state in ("working", "idle", "waiting", "done", "error"):
+                for frame in range(4):
+                    self.assertTrue(
+                        (icon_dir / size / f"{state}-{frame}.png").is_file(),
+                        f"missing {size}/{state}-{frame}.png",
+                    )
 
 
 class PermissionEventTests(unittest.TestCase):
