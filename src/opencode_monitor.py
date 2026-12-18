@@ -519,14 +519,16 @@ class OpenCodeMonitor:
     def _eval_resolves_permission(patterns: list[str], evaluated: str) -> bool:
         if not patterns or not evaluated:
             return False
-        if evaluated in patterns:
+        eval_norm = evaluated.lstrip("/")
+        if eval_norm in {pattern.lstrip("/") for pattern in patterns}:
             return True
         for pattern in patterns:
-            if pattern.endswith("*"):
-                prefix = pattern[:-1]
-                if prefix and prefix in evaluated:
+            pat = pattern.lstrip("/")
+            if pat.endswith("*"):
+                prefix = pat[:-1]
+                if prefix and prefix in eval_norm:
                     return True
-            elif pattern and pattern in evaluated:
+            elif pat and pat in eval_norm:
                 return True
         return False
 

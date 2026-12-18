@@ -22,10 +22,12 @@ BarWidget {
     try {
       var data = JSON.parse(String(raw || "{}"))
       var klass = String(data.class || "hidden")
-      if (klass !== root.statusClass) {
-        root.statusClass = klass
-        root.svgRevision++
-      }
+      // Bump on every write: the service only writes when the state changes,
+      // and the SVG wedges can change while the dominant class stays the same
+      // (e.g. one yellow instance -> yellow + red). Without this, Image caches
+      // the old single-color SVG and the bar appears stuck.
+      root.statusClass = klass
+      root.svgRevision++
       root.statusTooltip = String(data.tooltip || "OpenCode")
     } catch (e) {
       // Partial read while the service rewrites the file: keep last good state.

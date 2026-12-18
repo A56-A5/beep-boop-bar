@@ -531,6 +531,14 @@ class MonitorFallbackTests(unittest.TestCase):
                 )
             self.assertEqual(monitor.snapshot().colors, ("running-commands",))
 
+    def test_matching_evaluated_pattern_without_leading_slash_resolves_ask(self) -> None:
+        self.assertTrue(
+            OpenCodeMonitor._eval_resolves_permission(
+                ["/usr/share/omarchy/default/agents/skills/omarchy/*"],
+                "usr/share/omarchy/default/agents/skills/omarchy/capture.md",
+            )
+        )
+
     def test_stale_permission_ask_is_dropped_when_session_idle(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = Path(temp_dir) / "opencode.db"
