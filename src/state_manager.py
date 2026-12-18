@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -135,4 +137,20 @@ class StateManager:
 
     @staticmethod
     def _signal_waybar() -> None:
-        subprocess.run(["pkill", f"-RTMIN+{WAYBAR_SIGNAL}", "waybar"], check=False)
+        try:
+            subprocess.run(["pkill", f"-RTMIN+{WAYBAR_SIGNAL}", "waybar"], check=False)
+            return
+        except OSError:
+            pass
+        sig = getattr(signal, "SIGRTMIN", None)
+        if sig is None:
+            return
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                comm = (entry / "comm").read_text(encoding="utf-8").strip()
+                if comm == "waybar":
+                    os.kill(int(entry.name), sig + WAYBAR_SIGNAL)
+            except (OSError, ValueError):
+                continue

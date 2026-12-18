@@ -66,38 +66,72 @@ def _window_hosts() -> set[int]:
     return hosts
 
 
-def focus_existing_window() -> bool:
-    hosts = _window_hosts()
-    for client in hyprctl_json("clients"):
-        title = str(client.get("title", "")).lower()
-        klass = str(client.get("class", "")).lower()
-        pid = int(client.get("pid") or 0)
-        if pid not in hosts and not any(token in title or token in klass for token in MATCHES):
+def focus_with_wmctrl() -> bool:
+    if not shutil.which("wmctrl"):
+        return False
+    result = subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return False
+    for line in result.stdout.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 5:
             continue
-        address = client.get("address")
-        if not address:
+        window_id, _desktop, _pid, klass, title = parts
+        text = f"{klass} {title}".lower()
+        if not any(token in text for token in MATCHES):
             continue
-        result = subprocess.run(
-            ["hyprctl", "dispatch", "focuswindow", f"address:{address}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode == 0:
+        if subprocess.run(["wmctrl", "-ia", window_id], check=False).returncode == 0:
             return True
     return False
 
 
-def launch_new_window() -> int:
-    if shutil.which("uwsm-app") and shutil.which("alacritty"):
-        command = ["uwsm-app", "--", "alacritty", "-T", "OpenCode", "-e", "opencode", "--continue"]
-    elif shutil.which("alacritty"):
-        command = ["alacritty", "-T", "OpenCode", "-e", "opencode", "--continue"]
-    elif shutil.which("xdg-terminal-exec"):
-        command = ["xdg-terminal-exec"]
-    else:
-        return 1
+def focus_existing_window() -> bool:
+    if shutil.which("hyprctl"):
+        hosts = _window_hosts()
+        for client in hyprctl_json("clients"):
+            title = str(client.get("title", "")).lower()
+            klass = str(client.get("class", "")).lower()
+            pid = int(client.get("pid") or 0)
+            if pid not in hosts and not any(token in title or token in klass for token in MATCHES):
+                continue
+            address = client.get("address")
+            if not address:
+                continue
+            result = subprocess.run(
+                ["hyprctl", "dispatch", "focuswindow", f"address:{address}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode == 0:
+                return True
+    return focus_with_wmctrl()
 
+
+def terminal_command() -> list[str] | None:
+    if shutil.which("uwsm-app") and shutil.which("alacritty"):
+        return ["uwsm-app", "--", "alacritty", "-T", "OpenCode", "-e", "opencode", "--continue"]
+    candidates = [
+        ("alacritty", lambda: ["alacritty", "-T", "OpenCode", "-e", "opencode", "--continue"]),
+        ("kitty", lambda: ["kitty", "--title", "OpenCode", "opencode", "--continue"]),
+        ("foot", lambda: ["foot", "-T", "OpenCode", "opencode", "--continue"]),
+        ("ghostty", lambda: ["ghostty", "--title=OpenCode", "-e", "opencode", "--continue"]),
+        ("wezterm", lambda: ["wezterm", "start", "--", "opencode", "--continue"]),
+        ("gnome-terminal", lambda: ["gnome-terminal", "--title=OpenCode", "--", "opencode", "--continue"]),
+        ("konsole", lambda: ["konsole", "-p", "tabtitle=OpenCode", "-e", "opencode", "--continue"]),
+        ("xterm", lambda: ["xterm", "-T", "OpenCode", "-e", "opencode", "--continue"]),
+        ("xdg-terminal-exec", lambda: ["xdg-terminal-exec", "opencode", "--continue"]),
+    ]
+    for binary, build in candidates:
+        if shutil.which(binary):
+            return build()
+    return None
+
+
+def launch_new_window() -> int:
+    command = terminal_command()
+    if command is None:
+        return 1
     return subprocess.run(command, check=False).returncode
 
 
