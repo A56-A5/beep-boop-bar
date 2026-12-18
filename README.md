@@ -157,8 +157,10 @@ beep-boop-bar/
 ├── docs/
 ├── plugins/alvi.opencode-agent/
 ├── quickshell/
-├── src/
+├── src/            # Rust crate (lib + `bbbar` binary)
+├── tests/          # cargo integration tests
 ├── waybar/
+├── Cargo.toml
 ├── config.example.json
 ├── install.sh
 ├── uninstall.sh
@@ -169,21 +171,24 @@ beep-boop-bar/
 
 Works on any Linux distro (Arch, Debian/Ubuntu, Fedora, NixOS with systemd, …):
 
-- **Requirements**: `python3` 3.10+ (stdlib only — no pip dependencies), optional
+- **Requirements**: a Rust toolchain (`cargo`) to build; the installed binary
+  is self-contained (no runtime dependencies, no Python), optional
   `systemd` user session, optional Waybar, optional Omarchy Quickshell.
-- **Installer** auto-detects what exists: it patches Waybar only if
-  `~/.config/waybar/config.jsonc` is present, installs the Omarchy Quickshell
-  plugin only if `~/.config/omarchy` exists, enables the systemd user service
-  only when a user session bus is available, and reloads whichever bar is
-  actually running. No distro-specific package manager commands are used.
+- **Installer** builds with `cargo build --release`, copies the binary and
+  assets, patches Waybar only if `~/.config/waybar/config.jsonc` is present,
+  installs the Omarchy Quickshell plugin only if `~/.config/omarchy` exists,
+  enables the systemd user service only when a user session bus is available,
+  and reloads whichever bar is actually running. No distro-specific package
+  manager commands are used.
 - **No systemd?** Run the monitor directly:
 
   ```bash
-  python3 ~/.local/share/pixel-traffic-light/src/main.py
+  ~/.local/share/pixel-traffic-light/bin/bbbar monitor
   ```
 
-- **Paths** honor `XDG_CONFIG_HOME` and `HOME`; state defaults to
-  `~/.local/state/pixel-traffic-light` when `XDG_STATE_HOME` is unset.
+- **Paths** honor `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `HOME`; state
+  defaults to `~/.local/state/pixel-traffic-light` when `XDG_STATE_HOME` is
+  unset.
 - **Click-to-focus** uses `hyprctl` on Hyprland, falls back to `wmctrl` on X11,
   and otherwise launches the first available terminal (alacritty, kitty, foot,
   ghostty, wezterm, gnome-terminal, konsole, xterm, xdg-terminal-exec).
@@ -193,5 +198,5 @@ Works on any Linux distro (Arch, Debian/Ubuntu, Fedora, NixOS with systemd, …)
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests
+cargo test
 ```

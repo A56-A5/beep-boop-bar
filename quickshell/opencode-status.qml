@@ -72,7 +72,7 @@ BarWidget {
     onPressed: function(button) {
       if (!root.bar) return
       if (button === Qt.RightButton) return
-      root.bar.run("python3 \"" + (Quickshell.env("HOME") || "~") + "/.local/share/pixel-traffic-light/src/focus_opencode.py\"")
+      root.bar.run("\"" + (Quickshell.env("HOME") || "~") + "/.local/share/pixel-traffic-light/bin/bbbar\" focus")
     }
   }
 }

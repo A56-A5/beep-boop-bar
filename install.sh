@@ -9,14 +9,10 @@ UNIT_NAME="pixel-traffic-light.service"
 STAMP="$(date +%Y%m%d%H%M%S)"
 export STAMP TARGET
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "python3 is required (3.10 or newer)" >&2
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "cargo is required to build beep-boop-bar (rust toolchain)" >&2
   exit 1
 fi
-python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' || {
-  echo "python3 3.10 or newer is required" >&2
-  exit 1
-}
 
 DISTRO="unknown"
 if [[ -r /etc/os-release ]]; then
@@ -26,11 +22,14 @@ if [[ -r /etc/os-release ]]; then
 fi
 echo "Installing beep-boop-bar on ${DISTRO}"
 
-mkdir -p "$TARGET" "$STATE_DIR"
-for item in assets src waybar systemd plugins quickshell README.md config.example.json; do
+echo "Building bbbar (release)…"
+(cd "$ROOT" && cargo build --release --quiet)
+
+mkdir -p "$TARGET/bin" "$STATE_DIR"
+for item in assets waybar systemd plugins quickshell README.md config.example.json; do
   [[ -e "$ROOT/$item" ]] && cp -r "$ROOT/$item" "$TARGET/"
 done
-chmod +x "$TARGET/src"/*.py
+install -m 0755 "$ROOT/target/release/bbbar" "$TARGET/bin/bbbar"
 
 python3 - <<'PY'
 from pathlib import Path
@@ -54,20 +53,20 @@ agent_module_name = '"custom/opencode-agent"'
 module_block = """
   // pixel-traffic-light:start
   "custom/opencode-status": {
-    "exec": "~/.local/share/pixel-traffic-light/src/waybar_module.py",
+    "exec": "~/.local/share/pixel-traffic-light/bin/bbbar waybar-status",
     "return-type": "json",
     "format": "{}",
     "tooltip": true,
     "signal": 11,
-    "on-click": "~/.local/share/pixel-traffic-light/src/focus_opencode.py"
+    "on-click": "~/.local/share/pixel-traffic-light/bin/bbbar focus"
   },
   "custom/opencode-agent": {
-    "exec": "~/.local/share/pixel-traffic-light/src/waybar_agent_module.py",
+    "exec": "~/.local/share/pixel-traffic-light/bin/bbbar waybar-agent",
     "return-type": "json",
     "format": "{}",
     "tooltip": true,
     "signal": 11,
-    "on-click": "~/.local/share/pixel-traffic-light/src/focus_opencode.py"
+    "on-click": "~/.local/share/pixel-traffic-light/bin/bbbar focus"
   },
   // pixel-traffic-light:end
 """.rstrip()
@@ -206,7 +205,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/d
   systemctl --user enable --now "$UNIT_NAME"
   printf 'Service enabled: %s\n' "$UNIT_NAME"
 else
-  echo "systemd user session not available; start it manually: python3 $TARGET/src/main.py &"
+  echo "systemd user session not available; start it manually: $TARGET/bin/bbbar monitor &"
 fi
 
 # ---------- Reload bars (only what exists) ----------
